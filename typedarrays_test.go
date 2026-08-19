@@ -686,7 +686,7 @@ func TestUint8ArraySetFromHex(t *testing.T) {
 		t.Fatal(bufStr4)
 	}
 
-	// offset
+	// offset length[Uint8Array] > length(setFromHex)
 	retH, err = vm.RunString(`
 	var arr = new Uint8Array(8);
 	arr.subarray(3).setFromHex("cafed00d");
@@ -698,6 +698,20 @@ func TestUint8ArraySetFromHex(t *testing.T) {
 	bufStr5 := retH.Export().(string) // means Hex string
 	if bufStr5 != "000000cafed00d00" {
 		t.Fatal(bufStr5)
+	}
+
+	// offset + length[Uint8Array] < length(setFromHex)
+	retH, err = vm.RunString(`
+	var arr = new Uint8Array(5);
+	arr.subarray(3).setFromHex("cafed00d");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr6 := retH.Export().(string) // means Hex string
+	if bufStr6 != "000000cafe" {
+		t.Fatal(bufStr6)
 	}
 }
 
