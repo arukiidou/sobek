@@ -2,6 +2,7 @@ package sobek
 
 import (
 	stdhex "encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -1595,7 +1596,7 @@ func (r *Runtime) uint8Array_fromHex(call FunctionCall) Value {
 	if !ok {
 		panic(r.NewTypeError("Uint8Array.fromHex requires a string"))
 	}
-	b, err := stdhex.DecodeString(s.String())
+	b, err := r.fromHex(s)
 	if err != nil {
 		panic(r.newSyntaxError(err.Error(), -1)) // SyntaxError for odd-length-input or illegal-characters
 	}
@@ -1608,6 +1609,26 @@ func (r *Runtime) uint8ArrayProto_toHex(call FunctionCall) Value {
 	ta := r.validateUint8Array(call.This)
 	toEnc := r.getUint8ArrayBytes(ta)
 	return asciiString(stdhex.EncodeToString(toEnc))
+}
+
+func (r *Runtime) uint8ArrayProto_setFromHex(call FunctionCall) Value {
+	ta := r.validateUint8Array(call.This)
+	s, ok := call.Argument(0).(String)
+	if !ok {
+		panic(r.NewTypeError("Uint8Array.prototype.setFromHex requires a string"))
+	}
+	into := r.getUint8ArrayBytes(ta)
+	b, err := r.fromHexWithMaxLength(s, len(into))
+	// Whatever was decoded before the error still gets written out, so the write has to
+	// happen before the error is thrown.
+	copy(into, b)
+	if err != nil {
+		panic(r.newSyntaxError(err.Error(), -1))
+	}
+	res := r.NewObject()
+	res.self.setOwnStr("read", intToValue(int64(2*len(b))), false)
+	res.self.setOwnStr("written", intToValue(int64(len(b))), false)
+	return res
 }
 
 func (r *Runtime) createArrayBuffer(val *Object) objectImpl {
@@ -1797,6 +1818,8 @@ func (r *Runtime) getUint8Array() *Object {
 
 		// implements Uint8Array.prototype.toHex method
 		p._putProp("toHex", r.newNativeFunc(r.uint8ArrayProto_toHex, "toHex", 0), true, false, true)
+		// implements Uint8Array.prototype.setFromHex method
+		p._putProp("setFromHex", r.newNativeFunc(r.uint8ArrayProto_setFromHex, "setFromHex", 1), true, false, true)
 	}
 	return ret
 }
@@ -2029,4 +2052,28 @@ func (r *Runtime) validateUint8Array(v Value) *typedArrayObject {
 func (r *Runtime) getUint8ArrayBytes(ta *typedArrayObject) []byte {
 	ta.viewedArrayBuf.ensureNotDetached(true)
 	return ta.viewedArrayBuf.data[ta.offset : ta.offset+ta.length]
+}
+
+// TC39 Abstract Operations for Uint8Array Objects - [FromHex(string)].
+//
+// [FromHex(string)]: https://tc39.es/ecma262/multipage/indexed-collections.html#sec-fromhex
+func (r *Runtime) fromHex(s String) ([]byte, error) {
+	b, err := stdhex.DecodeString(s.String())
+	return b, err
+}
+
+// TC39 Abstract Operations for Uint8Array Objects - [FromHex(string, maxLength])].
+//
+// [FromHex(string, maxLength)]: https://tc39.es/ecma262/multipage/indexed-collections.html#sec-fromhex
+func (r *Runtime) fromHexWithMaxLength(s String, maxLength int) ([]byte, error) {
+	// Length() counts UTF-16 code units.
+	length := s.Length()
+	if length%2 != 0 {
+		return nil, errors.New("string should have an even number of characters")
+	}
+	// while read < length and the number of elements in bytes < maxLength.
+	if length/2 > maxLength {
+		s = s.Substring(0, maxLength*2)
+	}
+	return r.fromHex(s)
 }

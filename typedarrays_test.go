@@ -610,7 +610,132 @@ func TestUint8ArrayFromHex(t *testing.T) {
 	}
 }
 
+func TestUint8ArrayToHex(t *testing.T) {
+	vm := New()
+
+	// valid-hex string
+	retH, err := vm.RunString(`
+	var arr = Uint8Array.fromHex("0123456789ABcdEf");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr := retH.Export().(string) // means Hex string
+	if bufStr != "0123456789abcdef" {
+		t.Fatal(bufStr)
+	}
+}
+
+func TestUint8ArraySetFromHex(t *testing.T) {
+	vm := New()
+
+	// valid-hex string
+	retH, err := vm.RunString(`
+	var arr = Uint8Array.fromHex("0123456789ABcdEf");
+	arr.setFromHex("0123456789ABcdEf");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr := retH.Export().(string) // means Hex string
+	if bufStr != "0123456789abcdef" {
+		t.Fatal(bufStr)
+	}
+
+	// length[Uint8Array] < length(setFromHex)
+	retH, err = vm.RunString(`
+	var arr = Uint8Array.fromHex("01234567");
+	arr.setFromHex("0123456789ABcdEf");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr2 := retH.Export().(string) // means Hex string
+	if bufStr2 != "01234567" {
+		t.Fatal(bufStr2)
+	}
+
+	// length[Uint8Array] > length(setFromHex)
+	retH, err = vm.RunString(`
+	var arr = Uint8Array.fromHex("0123456789ABcdEf");
+	arr.setFromHex("AABBCCDD");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr3 := retH.Export().(string) // means Hex string
+	if bufStr3 != "aabbccdd89abcdef" {
+		t.Fatal(bufStr3)
+	}
+
+	// length[Uint8Array] > length(setFromHex)
+	retH, err = vm.RunString(`
+	var arr = new Uint8Array(5);
+	arr.setFromHex("AABBCCDD");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr4 := retH.Export().(string) // means Hex string
+	if bufStr4 != "aabbccdd00" {
+		t.Fatal(bufStr4)
+	}
+
+	// offset
+	retH, err = vm.RunString(`
+	var arr = new Uint8Array(8);
+	arr.subarray(3).setFromHex("cafed00d");
+	arr.toHex();
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufStr5 := retH.Export().(string) // means Hex string
+	if bufStr5 != "000000cafed00d00" {
+		t.Fatal(bufStr5)
+	}
+}
+
 func TestInvalidUint8ArrayFromHex(t *testing.T) {
+	vm := New()
+
+	t.Run("non-hex-character", func(t *testing.T) {
+		_, err := vm.RunString(`
+		var arr = Uint8Array.fromHex("01234567");
+		arr.setFromHex("aabZ"); // Invalid hex character
+		`)
+		if err == nil {
+			t.Fatal("Expected error but got none")
+		}
+	})
+
+	t.Run("odd-length", func(t *testing.T) {
+		_, err := vm.RunString(`
+		var arr = Uint8Array.fromHex("01234567");
+		arr.setFromHex("aab"); // Odd length hex character
+		`)
+		if err == nil {
+			t.Fatal("Expected error but got none")
+		}
+	})
+
+	t.Run("contain-whitespace", func(t *testing.T) {
+		_, err := vm.RunString(`
+		var arr = Uint8Array.fromHex("01234567");
+		arr.setFromHex("aa  bb"); // Not contain whitespace
+		`)
+		if err == nil {
+			t.Fatal("Expected error but got none")
+		}
+	})
+}
+
+func TestInvalidUint8ArraySetFromHex(t *testing.T) {
 	vm := New()
 
 	t.Run("non-hex-character", func(t *testing.T) {
@@ -653,6 +778,28 @@ func TestFromHexWithoutUint8Array(t *testing.T) {
 		_, err := vm.RunString(`Uint16Array.fromHex("aabb");`)
 		if err == nil {
 			t.Fatal("Uint16Array must not have fromHex method")
+		}
+	})
+}
+
+func TestSetFromHexWithoutUint8Array(t *testing.T) {
+	vm := New()
+	t.Run("int8", func(t *testing.T) {
+		_, err := vm.RunString(`
+		var int8Array = new Int8Array(8);;
+		int8Array.setFromHex("cafed00d");
+		`)
+		if err == nil {
+			t.Fatal("Int8Array must not have setFromHex method")
+		}
+	})
+	t.Run("uint16", func(t *testing.T) {
+		_, err := vm.RunString(`
+		var uint16Array = new Uint16Array(16);;
+		uint16Array.setFromHex("cafed00dcafed00d");
+		`)
+		if err == nil {
+			t.Fatal("Uint16Array must not have setFromHex method")
 		}
 	})
 }
